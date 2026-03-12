@@ -1,0 +1,12 @@
+
+.DS_Store
+.idea
+./src/vendor
+./src/node_modules
+mysql/*
+
+./vue/node_modules
+
+ 
+
+

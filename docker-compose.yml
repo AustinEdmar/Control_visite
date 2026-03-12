@@ -1,0 +1,213 @@
+version: '3'
+
+networks:
+  laravel:
+
+
+services:
+  app:
+    container_name: visita_app
+    build:
+      context: .
+      dockerfile: dockerfiles/nginx.dockerfile
+      args:
+        - UID=${UID:-1000}
+        - GID=${GID:-1000}
+    ports:
+      - "80:80"
+      - "8080:8080"
+
+    volumes:
+      - ./src:/var/www/html:cached
+
+    depends_on:
+      - php
+      - mysql
+      - mailhog
+      - vuejs
+    networks:
+      - laravel
+
+  vuejs:
+   container_name: vuejs
+   build:
+     context: .
+     dockerfile: dockerfiles/vue.dockerfile
+   volumes:
+     - ./vue:/app:cached
+   networks:
+     - laravel
+
+  queue-worker:
+    container_name: visita_queue-worker
+    build:
+      context: ./dockerfiles
+      dockerfile: php.dockerfile
+      args:
+        - UID=${UID:-1000}
+        - GID=${GID:-1000}
+    restart: always
+    volumes:
+      - ./src:/var/www/html
+    environment:
+      - DB_HOST=mysql
+      - DB_DATABASE=visita_api
+      - DB_USERNAME=austin
+      - DB_PASSWORD=923.Eddy
+    depends_on:
+      - mysql
+    networks:
+      - laravel
+    command: "php artisan queue:work"
+
+  reverb:
+    container_name: visita_reverb
+    build:
+      context: ./dockerfiles
+      dockerfile: php.dockerfile
+      args:
+        - UID=${UID:-1000}
+        - GID=${GID:-1000}
+    restart: always
+    volumes:
+      - ./src:/var/www/html
+    environment:
+      - DB_HOST=mysql
+      - DB_DATABASE=visita_api
+      - DB_USERNAME=austin
+      - DB_PASSWORD=923.Eddy
+      - REVERB_APP_ID=465382
+      - REVERB_APP_KEY=yhvcg8zdnessf2mptled
+      - REVERB_APP_SECRET=jgrvkgcuh1n2iwbhb9ng
+      - REVERB_SERVER_HOST=0.0.0.0
+      - REVERB_SERVER_PORT=8081
+    ports:
+      - "8081:8081"
+    networks:
+      - laravel
+    depends_on:
+      - mysql
+
+    entrypoint: ["/reverb-entrypoint.sh"]
+
+  mysql:
+    container_name: visita_mysql
+    image: mysql:8.0.42
+
+    restart: always
+    tty: true
+    ports:
+      - 4306:3306
+    volumes:
+      - ./mysql:/var/lib/mysql
+    environment:
+      MYSQL_DATABASE: visita_api         # Nome do banco de dados
+      MYSQL_USER: austin            # Nome do usuário adicional
+      MYSQL_PASSWORD: 923.Eddy      # Senha do usuário adicional
+      MYSQL_ROOT_PASSWORD: 923.Eddy
+      SERVICE_TAGS: dev
+      SERVICE_NAME: mysql
+    networks:
+      - laravel
+
+  php:
+    container_name: visita_php
+    build:
+      context: ./dockerfiles
+      dockerfile: php.dockerfile
+      args:
+        - UID=${UID:-1000}
+        - GID=${GID:-1000}
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./src:/var/www/html:cached
+      - ./dockerfiles/entrypoint.sh:/usr/local/bin/docker-entrypoint.sh
+    depends_on:
+      - mysql
+      - redis
+      - queue-worker
+      - reverb
+    networks:
+      - laravel
+    entrypoint: ["/usr/local/bin/docker-entrypoint.sh"]
+  redis:
+    container_name: visita_redis
+    image: redis:alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - laravel
+
+  composer:
+    container_name: visita_composer
+    build:
+      context: ./dockerfiles
+      dockerfile: php.dockerfile
+      args:
+        - UID=${UID:-1001}
+        - GID=${GID:-1001}
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      - php
+    entrypoint: [ 'composer', '--ignore-platform-reqs' ]
+    networks:
+      - laravel
+
+  npm:
+    container_name: visita_npm
+    image: node:current-alpine
+    volumes:
+      - ./src:/var/www/html
+    ports:
+      - "3000:3000"
+      - "3001:3001"
+      - "5173:5173"
+    working_dir: /var/www/html
+    entrypoint: [ 'npm' ]
+    networks:
+      - laravel
+
+  artisan:
+    container_name: visita_artisan
+    build:
+      context: ./dockerfiles
+      dockerfile: php.dockerfile
+      args:
+        - UID=${UID:-1000}
+        - GID=${GID:-1000}
+    volumes:
+      - ./src:/var/www/html:cached
+    depends_on:
+      - mysql
+    entrypoint: [ 'php', '/var/www/html/artisan' ]
+    networks:
+      - laravel
+
+  pest:
+    container_name: visita_pest
+    build:
+      context: ./dockerfiles
+      dockerfile: php.dockerfile
+      args:
+        - UID=${UID:-1000}
+        - GID=${GID:-1000}
+    volumes:
+      - ./src:/var/www/html:cached
+    depends_on:
+      - mysql
+      - redis
+    entrypoint: [ 'vendor/bin/pest' ]
+    networks:
+      - laravel
+
+  mailhog:
+    container_name: visita_mailhog
+    image: mailhog/mailhog:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks:
+      - laravel
